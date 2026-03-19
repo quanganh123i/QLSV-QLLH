@@ -1,34 +1,44 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Data;
+using System.Data.SqlClient;
 using System.Windows.Forms;
 
 namespace QLSV__QLLH
 {
     public partial class FormQLLH : Form
     {
-        private List<LopHoc> danhSachLop = new List<LopHoc>();
-
         public FormQLLH()
         {
             InitializeComponent();
-            TaoDuLieuMau();
             HienThiDanhSach();
-        }
-
-        private void TaoDuLieuMau()
-        {
-            danhSachLop.Add(new LopHoc("CNTT01", "Công nghệ thông tin 01", "K20", 45));
-            danhSachLop.Add(new LopHoc("CNTT02", "Công nghệ thông tin 02", "K20", 42));
-            danhSachLop.Add(new LopHoc("KT01", "Kế toán 01", "K20", 40));
         }
 
         private void HienThiDanhSach()
         {
             dgvLopHoc.Rows.Clear();
-            foreach (var lop in danhSachLop)
+
+            using (SqlConnection conn = DatabaseHelper.GetConnection())
+            using (SqlDataAdapter da = new SqlDataAdapter(
+                       "SELECT MaLop, TenLop, Khoa, SiSo FROM LopHoc", conn))
             {
-                dgvLopHoc.Rows.Add(lop.MaLop, lop.TenLop, lop.Khoa, lop.SiSo);
+                DataTable dt = new DataTable();
+
+                try
+                {
+                    da.Fill(dt);
+                    foreach (DataRow row in dt.Rows)
+                    {
+                        dgvLopHoc.Rows.Add(
+                            row["MaLop"],
+                            row["TenLop"],
+                            row["Khoa"],
+                            row["SiSo"]);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi tải danh sách lớp học:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -39,18 +49,37 @@ namespace QLSV__QLLH
                 MessageBox.Show("Vui lòng nhập Mã lớp và Tên lớp!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (danhSachLop.Any(l => l.MaLop == txtMaLop.Text.Trim()))
-            {
-                MessageBox.Show("Mã lớp đã tồn tại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
+
             int siSo = 0;
             int.TryParse(txtSiSo.Text, out siSo);
-            var lop = new LopHoc(txtMaLop.Text.Trim(), txtTenLop.Text.Trim(), txtKhoa.Text.Trim(), siSo);
-            danhSachLop.Add(lop);
-            HienThiDanhSach();
-            XoaTrangNhap();
-            MessageBox.Show("Thêm lớp học thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            using (SqlConnection conn = DatabaseHelper.GetConnection())
+            using (SqlCommand cmd = new SqlCommand(
+                       "INSERT INTO LopHoc (MaLop, TenLop, Khoa, SiSo) " +
+                       "VALUES (@MaLop, @TenLop, @Khoa, @SiSo)", conn))
+            {
+                cmd.Parameters.AddWithValue("@MaLop", txtMaLop.Text.Trim());
+                cmd.Parameters.AddWithValue("@TenLop", txtTenLop.Text.Trim());
+                cmd.Parameters.AddWithValue("@Khoa", txtKhoa.Text.Trim());
+                cmd.Parameters.AddWithValue("@SiSo", siSo);
+
+                try
+                {
+                    conn.Open();
+                    cmd.ExecuteNonQuery();
+                    HienThiDanhSach();
+                    XoaTrangNhap();
+                    MessageBox.Show("Thêm lớp học thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (SqlException ex) when (ex.Number == 2627)
+                {
+                    MessageBox.Show("Mã lớp đã tồn tại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi thêm lớp học:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
         }
 
         private void btnSua_Click(object sender, EventArgs e)
@@ -61,17 +90,31 @@ namespace QLSV__QLLH
                 return;
             }
             string maLop = dgvLopHoc.SelectedRows[0].Cells["colMaLop"].Value?.ToString();
-            var lop = danhSachLop.FirstOrDefault(l => l.MaLop == maLop);
-            if (lop != null)
+
+            int siSo = 0;
+            int.TryParse(txtSiSo.Text, out siSo);
+
+            using (SqlConnection conn = DatabaseHelper.GetConnection())
+            using (SqlCommand cmd = new SqlCommand(
+                       "UPDATE LopHoc SET TenLop = @TenLop, Khoa = @Khoa, SiSo = @SiSo WHERE MaLop = @MaLop", conn))
             {
-                lop.TenLop = txtTenLop.Text.Trim();
-                lop.Khoa = txtKhoa.Text.Trim();
-                int siSo = 0;
-                int.TryParse(txtSiSo.Text, out siSo);
-                lop.SiSo = siSo;
-                HienThiDanhSach();
-                XoaTrangNhap();
-                MessageBox.Show("Cập nhật lớp học thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                cmd.Parameters.AddWithValue("@MaLop", maLop);
+                cmd.Parameters.AddWithValue("@TenLop", txtTenLop.Text.Trim());
+                cmd.Parameters.AddWithValue("@Khoa", txtKhoa.Text.Trim());
+                cmd.Parameters.AddWithValue("@SiSo", siSo);
+
+                try
+                {
+                    conn.Open();
+                    cmd.ExecuteNonQuery();
+                    HienThiDanhSach();
+                    XoaTrangNhap();
+                    MessageBox.Show("Cập nhật lớp học thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi cập nhật lớp học:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -85,10 +128,25 @@ namespace QLSV__QLLH
             if (MessageBox.Show("Bạn có chắc muốn xóa lớp này?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 string maLop = dgvLopHoc.SelectedRows[0].Cells["colMaLop"].Value?.ToString();
-                danhSachLop.RemoveAll(l => l.MaLop == maLop);
-                HienThiDanhSach();
-                XoaTrangNhap();
-                MessageBox.Show("Xóa lớp học thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                using (SqlConnection conn = DatabaseHelper.GetConnection())
+                using (SqlCommand cmd = new SqlCommand("DELETE FROM LopHoc WHERE MaLop = @MaLop", conn))
+                {
+                    cmd.Parameters.AddWithValue("@MaLop", maLop);
+
+                    try
+                    {
+                        conn.Open();
+                        cmd.ExecuteNonQuery();
+                        HienThiDanhSach();
+                        XoaTrangNhap();
+                        MessageBox.Show("Xóa lớp học thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Lỗi xóa lớp học:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
             }
         }
 
@@ -121,22 +179,6 @@ namespace QLSV__QLLH
             txtKhoa.Clear();
             txtSiSo.Clear();
             dgvLopHoc.ClearSelection();
-        }
-    }
-
-    public class LopHoc
-    {
-        public string MaLop { get; set; }
-        public string TenLop { get; set; }
-        public string Khoa { get; set; }
-        public int SiSo { get; set; }
-
-        public LopHoc(string maLop, string tenLop, string khoa, int siSo)
-        {
-            MaLop = maLop;
-            TenLop = tenLop;
-            Khoa = khoa;
-            SiSo = siSo;
         }
     }
 }

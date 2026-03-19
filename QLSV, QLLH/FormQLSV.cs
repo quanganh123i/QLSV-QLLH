@@ -1,34 +1,45 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Data;
+using System.Data.SqlClient;
 using System.Windows.Forms;
 
 namespace QLSV__QLLH
 {
     public partial class FormQLSV : Form
     {
-        private List<SinhVien> danhSachSV = new List<SinhVien>();
-
         public FormQLSV()
         {
             InitializeComponent();
-            TaoDuLieuMau();
             HienThiDanhSach();
-        }
-
-        private void TaoDuLieuMau()
-        {
-            danhSachSV.Add(new SinhVien("SV001", "Nguyễn Văn A", "CNTT01", "01/01/2003", "Nam"));
-            danhSachSV.Add(new SinhVien("SV002", "Trần Thị B", "CNTT01", "15/05/2003", "Nữ"));
-            danhSachSV.Add(new SinhVien("SV003", "Lê Văn C", "CNTT02", "20/08/2002", "Nam"));
         }
 
         private void HienThiDanhSach()
         {
             dgvSinhVien.Rows.Clear();
-            foreach (var sv in danhSachSV)
+
+            using (SqlConnection conn = DatabaseHelper.GetConnection())
+            using (SqlDataAdapter da = new SqlDataAdapter(
+                       "SELECT MaSV, HoTen, MaLop, CONVERT(varchar(10), NgaySinh, 103) AS NgaySinh, GioiTinh FROM SinhVien", conn))
             {
-                dgvSinhVien.Rows.Add(sv.MaSV, sv.HoTen, sv.MaLop, sv.NgaySinh, sv.GioiTinh);
+                DataTable dt = new DataTable();
+
+                try
+                {
+                    da.Fill(dt);
+                    foreach (DataRow row in dt.Rows)
+                    {
+                        dgvSinhVien.Rows.Add(
+                            row["MaSV"],
+                            row["HoTen"],
+                            row["MaLop"],
+                            row["NgaySinh"],
+                            row["GioiTinh"]);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi tải danh sách sinh viên:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -39,17 +50,43 @@ namespace QLSV__QLLH
                 MessageBox.Show("Vui lòng nhập Mã SV và Họ tên!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (danhSachSV.Any(s => s.MaSV == txtMaSV.Text.Trim()))
+
+            using (SqlConnection conn = DatabaseHelper.GetConnection())
+            using (SqlCommand cmd = new SqlCommand(
+                       "INSERT INTO SinhVien (MaSV, HoTen, MaLop, NgaySinh, GioiTinh) " +
+                       "VALUES (@MaSV, @HoTen, @MaLop, @NgaySinh, @GioiTinh)", conn))
             {
-                MessageBox.Show("Mã sinh viên đã tồn tại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                cmd.Parameters.AddWithValue("@MaSV", txtMaSV.Text.Trim());
+                cmd.Parameters.AddWithValue("@HoTen", txtHoTen.Text.Trim());
+                cmd.Parameters.AddWithValue("@MaLop", txtMaLop.Text.Trim());
+
+                DateTime ngaySinh;
+                if (!DateTime.TryParse(txtNgaySinh.Text, out ngaySinh))
+                {
+                    MessageBox.Show("Ngày sinh không hợp lệ!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                cmd.Parameters.AddWithValue("@NgaySinh", ngaySinh);
+                cmd.Parameters.AddWithValue("@GioiTinh", cboGioiTinh.Text);
+
+                try
+                {
+                    conn.Open();
+                    cmd.ExecuteNonQuery();
+                    HienThiDanhSach();
+                    XoaTrangNhap();
+                    MessageBox.Show("Thêm sinh viên thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (SqlException ex) when (ex.Number == 2627)
+                {
+                    MessageBox.Show("Mã sinh viên đã tồn tại!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi thêm sinh viên:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
-            var sv = new SinhVien(txtMaSV.Text.Trim(), txtHoTen.Text.Trim(), txtMaLop.Text.Trim(),
-                txtNgaySinh.Text.Trim(), cboGioiTinh.Text);
-            danhSachSV.Add(sv);
-            HienThiDanhSach();
-            XoaTrangNhap();
-            MessageBox.Show("Thêm sinh viên thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void btnSua_Click(object sender, EventArgs e)
@@ -59,17 +96,40 @@ namespace QLSV__QLLH
                 MessageBox.Show("Vui lòng chọn sinh viên cần sửa!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+
             string maSV = dgvSinhVien.SelectedRows[0].Cells["colMaSV"].Value?.ToString();
-            var sv = danhSachSV.FirstOrDefault(s => s.MaSV == maSV);
-            if (sv != null)
+
+            using (SqlConnection conn = DatabaseHelper.GetConnection())
+            using (SqlCommand cmd = new SqlCommand(
+                       "UPDATE SinhVien SET HoTen = @HoTen, MaLop = @MaLop, NgaySinh = @NgaySinh, GioiTinh = @GioiTinh " +
+                       "WHERE MaSV = @MaSV", conn))
             {
-                sv.HoTen = txtHoTen.Text.Trim();
-                sv.MaLop = txtMaLop.Text.Trim();
-                sv.NgaySinh = txtNgaySinh.Text.Trim();
-                sv.GioiTinh = cboGioiTinh.Text;
-                HienThiDanhSach();
-                XoaTrangNhap();
-                MessageBox.Show("Cập nhật sinh viên thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                cmd.Parameters.AddWithValue("@MaSV", maSV);
+                cmd.Parameters.AddWithValue("@HoTen", txtHoTen.Text.Trim());
+                cmd.Parameters.AddWithValue("@MaLop", txtMaLop.Text.Trim());
+
+                DateTime ngaySinh;
+                if (!DateTime.TryParse(txtNgaySinh.Text, out ngaySinh))
+                {
+                    MessageBox.Show("Ngày sinh không hợp lệ!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                cmd.Parameters.AddWithValue("@NgaySinh", ngaySinh);
+                cmd.Parameters.AddWithValue("@GioiTinh", cboGioiTinh.Text);
+
+                try
+                {
+                    conn.Open();
+                    cmd.ExecuteNonQuery();
+                    HienThiDanhSach();
+                    XoaTrangNhap();
+                    MessageBox.Show("Cập nhật sinh viên thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Lỗi cập nhật sinh viên:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
         }
 
@@ -83,10 +143,25 @@ namespace QLSV__QLLH
             if (MessageBox.Show("Bạn có chắc muốn xóa sinh viên này?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 string maSV = dgvSinhVien.SelectedRows[0].Cells["colMaSV"].Value?.ToString();
-                danhSachSV.RemoveAll(s => s.MaSV == maSV);
-                HienThiDanhSach();
-                XoaTrangNhap();
-                MessageBox.Show("Xóa sinh viên thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                using (SqlConnection conn = DatabaseHelper.GetConnection())
+                using (SqlCommand cmd = new SqlCommand("DELETE FROM SinhVien WHERE MaSV = @MaSV", conn))
+                {
+                    cmd.Parameters.AddWithValue("@MaSV", maSV);
+
+                    try
+                    {
+                        conn.Open();
+                        cmd.ExecuteNonQuery();
+                        HienThiDanhSach();
+                        XoaTrangNhap();
+                        MessageBox.Show("Xóa sinh viên thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Lỗi xóa sinh viên:\n" + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
             }
         }
 
@@ -121,24 +196,6 @@ namespace QLSV__QLLH
             txtNgaySinh.Clear();
             cboGioiTinh.SelectedIndex = -1;
             dgvSinhVien.ClearSelection();
-        }
-    }
-
-    public class SinhVien
-    {
-        public string MaSV { get; set; }
-        public string HoTen { get; set; }
-        public string MaLop { get; set; }
-        public string NgaySinh { get; set; }
-        public string GioiTinh { get; set; }
-
-        public SinhVien(string maSV, string hoTen, string maLop, string ngaySinh, string gioiTinh)
-        {
-            MaSV = maSV;
-            HoTen = hoTen;
-            MaLop = maLop;
-            NgaySinh = ngaySinh;
-            GioiTinh = gioiTinh;
         }
     }
 }
